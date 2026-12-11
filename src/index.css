@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="paper"] {
+  --bg-primary: #eae6df;
+  --bg-card: #e1dcd3;
+  --bg-elevated: #f6f4ef;
+  --bg-receipt: #121212;
+  --text-receipt: #f6f4ef;
+  --text-primary: #121212;
+  --text-muted: rgba(18, 18, 18, 0.52);
+  --border-subtle: rgba(18, 18, 18, 0.14);
+  --accent: #ff3b00;
+  --accent-text: #ffffff;
+  --positive: #15803d;
+  --negative: #dc2626;
+  --spotlight: rgba(255, 59, 0, 0.08);
+}
+
+[data-theme="obsidian"] {
+  --bg-primary: #060606;
+  --bg-card: #0e0e0e;
+  --bg-elevated: #151515;
+  --bg-receipt: #f4f4f0;
+  --text-receipt: #060606;
+  --text-primary: #f4f4f0;
+  --text-muted: rgba(244, 244, 240, 0.45);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --accent: #d4ff00;
+  --accent-text: #060606;
+  --positive: #34d399;
+  --negative: #fb7185;
+  --spotlight: rgba(212, 255, 0, 0.08);
+}
+
+[data-theme="cobalt"] {
+  --bg-primary: #070d19;
+  --bg-card: #0e1628;
+  --bg-elevated: #152038;
+  --bg-receipt: #e2e8f0;
+  --text-receipt: #070d19;
+  --text-primary: #f8fafc;
+  --text-muted: rgba(248, 250, 252, 0.48);
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --accent: #38bdf8;
+  --accent-text: #070d19;
+  --positive: #4ade80;
+  --negative: #fb7185;
+  --spotlight: rgba(56, 189, 248, 0.1);
+}
+
+@layer base {
+  body {
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    overflow-x: hidden;
+    transition: background-color 0.45s cubic-bezier(0.16, 1, 0.3, 1), color 0.45s ease;
+  }
+
+  @media (pointer: fine) {
+
+    body,
+    button,
+    input,
+    select,
+    a,
+    canvas {
+      cursor: none;
+    }
+  }
+}
+
+.font-serif-editorial {
+  font-family: 'Instrument Serif', serif;
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile Analog Film Grain Overlay */
+.film-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9990;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+}
+
+/* Interactive Mouse Spotlight Card */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.spotlight-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(420px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+      var(--spotlight),
+      transparent 70%);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+/* Jagged thermal receipt bottom edge */
+.receipt-edge {
+  position: relative;
+}
+
+.receipt-edge::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 10px;
+  background: linear-gradient(-45deg, transparent 5px, var(--bg-receipt) 5px),
+    linear-gradient(45deg, transparent 5px, var(--bg-receipt) 5px);
+  background-size: 12px 10px;
+}
+
+/* Top & bottom serrated edges for the ejected printed slip */
+.receipt-slip {
+  position: relative;
+}
+
+.receipt-slip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -8px;
+  height: 8px;
+  background: linear-gradient(-135deg, transparent 4px, var(--bg-receipt) 4px),
+    linear-gradient(135deg, transparent 4px, var(--bg-receipt) 4px);
+  background-size: 10px 8px;
+}
+
+.receipt-slip::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -8px;
+  height: 8px;
+  background: linear-gradient(-45deg, transparent 4px, var(--bg-receipt) 4px),
+    linear-gradient(45deg, transparent 4px, var(--bg-receipt) 4px);
+  background-size: 10px 8px;
+}
