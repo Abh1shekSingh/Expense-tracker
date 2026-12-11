@@ -8,21 +8,21 @@ export default function Preloader({ onComplete }) {
 
   useGSAP(() => {
     const counter = { val: 0 };
-    const tl = gsap.timeline({
-      onComplete: () => {
-        if (onComplete) onComplete();
-      },
-    });
+    const tl = gsap.timeline();
 
     tl.to(counter, {
       val: 100,
-      duration: 1.1,
+      duration: 1.0,
       ease: 'power3.inOut',
       onUpdate: () => setProgress(Math.round(counter.val)),
     }).to(loaderRef.current, {
       yPercent: -100,
       duration: 0.85,
       ease: 'expo.inOut',
+      onStart: () => {
+        // Start hero choreography right as the curtain lifts
+        if (onComplete) onComplete();
+      },
     });
   }, { scope: loaderRef });
 

@@ -95,25 +95,31 @@ export default function App() {
     e.currentTarget.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
   };
 
+  // 1. Glitch-Free Entrance Choreography (animates from CSS opacity:0 to 1)
   useGSAP(() => {
     if (!booted) return;
 
-    const tl = gsap.timeline({ defaults: { ease: 'power4.out' } });
+    const tl = gsap.timeline({
+      delay: 0.15,
+      defaults: { ease: 'power4.out' },
+    });
 
-    tl.from('.hero-stagger', {
-      y: 70,
-      opacity: 0,
-      duration: 1.1,
-      stagger: 0.1,
-    }).from(
+    tl.to('.hero-stagger', {
+      y: 0,
+      opacity: 1,
+      duration: 1.0,
+      stagger: 0.09,
+      clearProps: 'transform',
+    }).to(
       '.bento-card',
       {
-        y: 45,
-        opacity: 0,
-        duration: 0.9,
-        stagger: 0.08,
+        y: 0,
+        opacity: 1,
+        duration: 0.85,
+        stagger: 0.07,
+        clearProps: 'transform',
       },
-      '-=0.7'
+      '-=0.65'
     );
 
     // Hero scrub compression & watermark glide
@@ -186,11 +192,15 @@ export default function App() {
     });
   }, { scope: containerRef, dependencies: [booted] });
 
+  // 2. Balance Roll Animation (waits for preloader shutter to lift)
   useGSAP(() => {
+    if (!booted) return;
+
     const counter = { val: 0 };
     gsap.to(counter, {
       val: balance,
-      duration: 1.0,
+      delay: 0.15,
+      duration: 1.1,
       ease: 'power3.out',
       onUpdate: () => {
         if (balanceNumberRef.current) {
@@ -248,7 +258,7 @@ export default function App() {
     <SmoothScroll>
       <div className="film-grain" />
       <CustomCursor />
-      {!booted && <Preloader onComplete={() => setBooted(true)} />}
+      <Preloader onComplete={() => setBooted(true)} />
 
       <div ref={containerRef} className="min-h-screen transition-colors duration-300">
         {/* Top Navigation Bar */}

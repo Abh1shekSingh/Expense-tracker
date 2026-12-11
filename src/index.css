@@ -160,3 +160,16 @@
     linear-gradient(45deg, transparent 4px, var(--bg-receipt) 4px);
   background-size: 10px 8px;
 }
+
+/* Prevent 1-frame flash before GSAP entrance runs */
+.hero-stagger {
+  opacity: 0;
+  transform: translateY(55px);
+  will-change: transform, opacity;
+}
+
+.bento-card {
+  opacity: 0;
+  transform: translateY(40px);
+  will-change: transform, opacity;
+}
