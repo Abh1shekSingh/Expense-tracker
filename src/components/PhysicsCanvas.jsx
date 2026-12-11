@@ -1,16 +1,18 @@
 import { useEffect, useRef } from 'react';
 
 const PALETTE = {
-  Shopping: '#ff4500', // Vermilion
-  Food: '#f59e0b',     // Warm Amber
-  Bills: '#0284c7',    // Ocean Blue
-  Work: '#16a34a',     // Emerald
-  Other: '#7c3aed',    // Royal Violet
+  Shopping: '#ff4500',
+  Food: '#f59e0b',
+  Bills: '#0284c7',
+  Work: '#16a34a',
+  Other: '#7c3aed',
 };
 
 export default function PhysicsCanvas({ transactions, theme }) {
   const canvasRef = useRef(null);
   const mouseRef = useRef({ x: -1000, y: -1000 });
+
+  const expenses = transactions.filter((t) => t.type === 'expense');
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -21,6 +23,7 @@ export default function PhysicsCanvas({ transactions, theme }) {
     const dpr = window.devicePixelRatio || 1;
 
     const resize = () => {
+      if (!canvas.parentElement) return;
       const rect = canvas.parentElement.getBoundingClientRect();
       canvas.width = rect.width * dpr;
       canvas.height = rect.height * dpr;
@@ -29,7 +32,6 @@ export default function PhysicsCanvas({ transactions, theme }) {
     resize();
     window.addEventListener('resize', resize);
 
-    const expenses = transactions.filter((t) => t.type === 'expense');
     const total = expenses.reduce((sum, t) => sum + t.amount, 0);
 
     const grouped = Object.entries(
@@ -158,7 +160,7 @@ export default function PhysicsCanvas({ transactions, theme }) {
 
   return (
     <section
-      data-cursor="PUSH"
+      data-cursor={expenses.length > 0 ? 'PUSH' : 'EMPTY'}
       style={{
         backgroundColor: 'var(--bg-card)',
         borderColor: 'var(--border-subtle)',
@@ -170,8 +172,23 @@ export default function PhysicsCanvas({ transactions, theme }) {
         className="pointer-events-none absolute top-5 left-6 z-10 flex items-center gap-2 font-mono-tech text-[11px] tracking-[0.2em] uppercase"
       >
         <span style={{ backgroundColor: 'var(--accent)' }} className="h-1.5 w-1.5 rounded-full" />
-        Where Your Money Goes — Move Mouse to Push Bubbles
+        Where Your Money Goes {expenses.length > 0 && '— Move Mouse to Push Bubbles'}
       </div>
+
+      {expenses.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center px-6 text-center">
+          <p className="font-serif-editorial text-3xl sm:text-4xl tracking-tight opacity-75">
+            Your spending bubbles will appear here
+          </p>
+          <p
+            style={{ color: 'var(--text-muted)' }}
+            className="font-mono-tech mt-2 text-xs tracking-wide"
+          >
+            Record an expense below to watch your categories come to life.
+          </p>
+        </div>
+      )}
+
       <canvas
         ref={canvasRef}
         onMouseMove={handleMouseMove}

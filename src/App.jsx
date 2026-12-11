@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowUpRight, ArrowDownLeft, Trash2, Sparkles, Volume2, VolumeX, ArrowUp } from 'lucide-react';
+import { ArrowUpRight, ArrowDownLeft, Trash2, Sparkles, Volume2, VolumeX, ArrowUp, Wand2, RotateCcw } from 'lucide-react';
 import SmoothScroll from './components/SmoothScroll';
 import CustomCursor from './components/CustomCursor';
 import Preloader from './components/Preloader';
@@ -14,7 +14,7 @@ import { sound } from './utils/sound';
 
 gsap.registerPlugin(ScrollTrigger);
 
-const INITIAL_TRANSACTIONS = [
+const SAMPLE_TRANSACTIONS = [
   { id: 1, title: 'Monthly Salary', amount: 3200, type: 'income', category: 'Work', date: 'Dec 10' },
   { id: 2, title: 'New Headphones', amount: 185, type: 'expense', category: 'Shopping', date: 'Dec 09' },
   { id: 3, title: 'Coffee & Lunch', amount: 18, type: 'expense', category: 'Food', date: 'Dec 08' },
@@ -48,9 +48,10 @@ export default function App() {
 
   const currency = CURRENCIES.find((c) => c.code === currencyCode) || CURRENCIES[0];
 
+  // Start new visitors with an empty array instead of pre-filled demo numbers
   const [transactions, setTransactions] = useState(() => {
-    const saved = localStorage.getItem('simple_expense_tracker_v1');
-    return saved ? JSON.parse(saved) : INITIAL_TRANSACTIONS;
+    const saved = localStorage.getItem('simple_expense_tracker_v2');
+    return saved ? JSON.parse(saved) : [];
   });
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export default function App() {
   }, [currencyCode]);
 
   useEffect(() => {
-    localStorage.setItem('simple_expense_tracker_v1', JSON.stringify(transactions));
+    localStorage.setItem('simple_expense_tracker_v2', JSON.stringify(transactions));
   }, [transactions]);
 
   const toggleMute = () => {
@@ -95,7 +96,6 @@ export default function App() {
     e.currentTarget.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
   };
 
-  // 1. Glitch-Free Entrance Choreography (animates from CSS opacity:0 to 1)
   useGSAP(() => {
     if (!booted) return;
 
@@ -122,7 +122,6 @@ export default function App() {
       '-=0.65'
     );
 
-    // Hero scrub compression & watermark glide
     gsap.to('.hero-balance-block', {
       yPercent: 22,
       scale: 0.94,
@@ -147,7 +146,6 @@ export default function App() {
       },
     });
 
-    // Scroll-triggered Floating Summary Dock
     gsap.set(dockRef.current, { y: 100, opacity: 0 });
     ScrollTrigger.create({
       trigger: '.hero-section',
@@ -170,7 +168,6 @@ export default function App() {
       },
     });
 
-    // Scroll-velocity skew on ledger rows
     const proxy = { skew: 0 };
     const skewSetter = gsap.quickSetter('.ledger-row', 'skewY', 'deg');
     const clamp = gsap.utils.clamp(-3.5, 3.5);
@@ -192,7 +189,6 @@ export default function App() {
     });
   }, { scope: containerRef, dependencies: [booted] });
 
-  // 2. Balance Roll Animation (waits for preloader shutter to lift)
   useGSAP(() => {
     if (!booted) return;
 
@@ -211,7 +207,7 @@ export default function App() {
   }, [balance, booted, currencyCode]);
 
   const handleAddTransaction = (newTx) => {
-    setTransactions([newTx, ...transactions]);
+    setTransactions((prev) => [newTx, ...prev]);
 
     requestAnimationFrame(() => {
       gsap.from(`[data-tx-id="${newTx.id}"]`, {
@@ -222,6 +218,17 @@ export default function App() {
         ease: 'power3.out',
       });
     });
+  };
+
+  const handleLoadSample = () => {
+    sound.print();
+    setTransactions(SAMPLE_TRANSACTIONS);
+  };
+
+  const handleResetAll = () => {
+    sound.trash();
+    setTransactions([]);
+    setActiveFilter('All');
   };
 
   const handleDelete = (id) => {
@@ -396,7 +403,10 @@ export default function App() {
                   style={{ color: 'var(--accent)' }}
                   className="hero-stagger font-mono-tech mb-4 flex items-center gap-2 text-xs font-bold tracking-[0.22em] uppercase"
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> Total Balance Left
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {transactions.length === 0
+                    ? 'Welcome — Your Fresh Personal Ledger'
+                    : 'Total Balance Left'}
                 </p>
                 <h1 className="hero-stagger font-serif-editorial tabular-nums text-7xl font-normal tracking-tight sm:text-8xl md:text-[9.5rem] leading-[0.92]">
                   <span className="italic opacity-30 mr-1.5">{currency.symbol}</span>
@@ -421,8 +431,22 @@ export default function App() {
                   <span style={{ color: 'var(--text-muted)' }} className="text-[10px] uppercase tracking-widest">
                     Status
                   </span>
-                  <span style={{ color: 'var(--positive)' }} className="font-bold">
-                    {balance >= 0 ? 'ON TRACK' : 'OVER BUDGET'}
+                  <span
+                    style={{
+                      color:
+                        transactions.length === 0
+                          ? 'var(--accent)'
+                          : balance >= 0
+                          ? 'var(--positive)'
+                          : 'var(--negative)',
+                    }}
+                    className="font-bold"
+                  >
+                    {transactions.length === 0
+                      ? 'READY TO START'
+                      : balance >= 0
+                      ? 'ON TRACK'
+                      : 'OVER BUDGET'}
                   </span>
                 </div>
               </div>
@@ -545,7 +569,7 @@ export default function App() {
           {/* INTERACTIVE BUBBLE CHART */}
           <PhysicsCanvas transactions={transactions} theme={theme} />
 
-          {/* WORKSPACE: RECEIPT PRINTER + FILTERABLE HISTORY */}
+          {/* WORKSPACE: RECEIPT PRINTER + WELCOMING HISTORY */}
           <section className="relative grid grid-cols-1 gap-12 lg:grid-cols-12">
             <div className="lg:col-span-5">
               <ReceiptPrinter onAdd={handleAddTransaction} currency={currency} />
@@ -553,104 +577,166 @@ export default function App() {
 
             <div className="lg:col-span-7">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-mono-tech text-xs font-bold tracking-[0.2em] uppercase opacity-85">
-                  Recent History ({filteredTransactions.length})
-                </h2>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {CATEGORIES.map((cat) => (
+                <div className="flex items-center gap-3">
+                  <h2 className="font-mono-tech text-xs font-bold tracking-[0.2em] uppercase opacity-85">
+                    Recent History ({filteredTransactions.length})
+                  </h2>
+                  {transactions.length > 0 && (
                     <button
-                      key={cat}
-                      onClick={() => {
-                        sound.click();
-                        setActiveFilter(cat);
-                      }}
-                      data-cursor={cat.toUpperCase()}
-                      style={
-                        activeFilter === cat
-                          ? {
-                              backgroundColor: 'var(--accent)',
-                              color: 'var(--accent-text)',
-                            }
-                          : {
-                              backgroundColor: 'var(--bg-card)',
-                              color: 'var(--text-muted)',
-                            }
-                      }
-                      className="rounded-full px-3 py-1 font-mono-tech text-[10px] font-bold uppercase tracking-wider transition hover:opacity-90"
+                      onClick={handleResetAll}
+                      data-cursor="CLEAR ALL"
+                      style={{ color: 'var(--text-muted)' }}
+                      className="inline-flex items-center gap-1 font-mono-tech text-[10px] uppercase tracking-wider hover:text-rose-500 transition"
                     >
-                      {cat}
+                      <RotateCcw className="h-3 w-3" /> Clear
                     </button>
-                  ))}
+                  )}
                 </div>
-              </div>
 
-              <div
-                style={{ borderColor: 'var(--border-subtle)' }}
-                className="divide-y divide-current/10 border-t border-b"
-              >
-                {filteredTransactions.length === 0 ? (
-                  <p
-                    style={{ color: 'var(--text-muted)' }}
-                    className="py-14 text-center font-mono-tech text-xs uppercase tracking-widest"
-                  >
-                    No entries in "{activeFilter}" yet
-                  </p>
-                ) : (
-                  filteredTransactions.map((tx, idx) => (
-                    <div
-                      key={tx.id}
-                      data-tx-id={tx.id}
-                      className="ledger-row group flex items-center justify-between overflow-hidden rounded-xl py-5 px-3 transition-all hover:bg-current/[0.035] will-change-transform"
-                    >
-                      <div className="flex items-center gap-4">
-                        <span
-                          style={{ color: 'var(--text-muted)' }}
-                          className="font-mono-tech text-xs"
-                        >
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <div>
-                          <p className="font-medium text-base transition-transform duration-200 group-hover:translate-x-1">
-                            {tx.title}
-                          </p>
-                          <div
-                            style={{ color: 'var(--text-muted)' }}
-                            className="font-mono-tech mt-1 flex items-center gap-2 text-[11px]"
-                          >
-                            <span>{tx.date}</span>
-                            <span>•</span>
-                            <span className="rounded-md bg-current/10 px-2 py-0.5 font-medium">
-                              {tx.category}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-5">
-                        <span
-                          style={{
-                            color: tx.type === 'income' ? 'var(--positive)' : 'var(--text-primary)',
-                          }}
-                          className="font-mono-tech tabular-nums text-sm font-semibold"
-                        >
-                          {tx.type === 'income' ? '+' : '-'}
-                          {currency.symbol}
-                          {formatMoney(tx.amount, currency)}
-                        </span>
-                        <button
-                          onClick={() => handleDelete(tx.id)}
-                          data-cursor="DELETE"
-                          aria-label="Delete item"
-                          className="rounded-lg p-1.5 opacity-30 transition hover:bg-rose-500/10 hover:opacity-100 hover:text-rose-500"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                {transactions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {CATEGORIES.map((cat) => (
+                      <button
+                        key={cat}
+                        onClick={() => {
+                          sound.click();
+                          setActiveFilter(cat);
+                        }}
+                        data-cursor={cat.toUpperCase()}
+                        style={
+                          activeFilter === cat
+                            ? {
+                                backgroundColor: 'var(--accent)',
+                                color: 'var(--accent-text)',
+                              }
+                            : {
+                                backgroundColor: 'var(--bg-card)',
+                                color: 'var(--text-muted)',
+                              }
+                        }
+                        className="rounded-full px-3 py-1 font-mono-tech text-[10px] font-bold uppercase tracking-wider transition hover:opacity-90"
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
+
+              {transactions.length === 0 ? (
+                /* WELCOMING FIRST-TIME VISITOR ONBOARDING CARD */
+                <div
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                  className="rounded-2xl border p-8 sm:p-10 text-center"
+                >
+                  <span
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      color: 'var(--accent-text)',
+                    }}
+                    className="mx-auto mb-5 inline-flex h-11 w-11 items-center justify-center rounded-full shadow-md"
+                  >
+                    <Sparkles className="h-5 w-5" />
+                  </span>
+
+                  <h3 className="font-serif-editorial text-4xl sm:text-5xl tracking-tight mb-3">
+                    Welcome to your personal ledger
+                  </h3>
+
+                  <p
+                    style={{ color: 'var(--text-muted)' }}
+                    className="mx-auto max-w-md text-sm leading-relaxed mb-7"
+                  >
+                    Start fresh by typing your first income or expense on the receipt printer to the left—or load a few sample entries to preview how everything moves.
+                  </p>
+
+                  <Magnetic strength={0.2}>
+                    <button
+                      onClick={handleLoadSample}
+                      data-cursor="DEMO DATA"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                      className="inline-flex items-center gap-2 rounded-full border px-5 py-2.5 font-mono-tech text-xs font-bold uppercase tracking-widest shadow-sm transition hover:opacity-85"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+                      Try with Sample Data
+                    </button>
+                  </Magnetic>
+                </div>
+              ) : (
+                <div
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                  className="divide-y divide-current/10 border-t border-b"
+                >
+                  {filteredTransactions.length === 0 ? (
+                    <p
+                      style={{ color: 'var(--text-muted)' }}
+                      className="py-14 text-center font-mono-tech text-xs uppercase tracking-widest"
+                    >
+                      No entries in "{activeFilter}" yet
+                    </p>
+                  ) : (
+                    filteredTransactions.map((tx, idx) => (
+                      <div
+                        key={tx.id}
+                        data-tx-id={tx.id}
+                        className="ledger-row group flex items-center justify-between overflow-hidden rounded-xl py-5 px-3 transition-all hover:bg-current/[0.035] will-change-transform"
+                      >
+                        <div className="flex items-center gap-4">
+                          <span
+                            style={{ color: 'var(--text-muted)' }}
+                            className="font-mono-tech text-xs"
+                          >
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <div>
+                            <p className="font-medium text-base transition-transform duration-200 group-hover:translate-x-1">
+                              {tx.title}
+                            </p>
+                            <div
+                              style={{ color: 'var(--text-muted)' }}
+                              className="font-mono-tech mt-1 flex items-center gap-2 text-[11px]"
+                            >
+                              <span>{tx.date}</span>
+                              <span>•</span>
+                              <span className="rounded-md bg-current/10 px-2 py-0.5 font-medium">
+                                {tx.category}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-5">
+                          <span
+                            style={{
+                              color: tx.type === 'income' ? 'var(--positive)' : 'var(--text-primary)',
+                            }}
+                            className="font-mono-tech tabular-nums text-sm font-semibold"
+                          >
+                            {tx.type === 'income' ? '+' : '-'}
+                            {currency.symbol}
+                            {formatMoney(tx.amount, currency)}
+                          </span>
+                          <button
+                            onClick={() => handleDelete(tx.id)}
+                            data-cursor="DELETE"
+                            aria-label="Delete item"
+                            className="rounded-lg p-1.5 opacity-30 transition hover:bg-rose-500/10 hover:opacity-100 hover:text-rose-500"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
           </section>
         </main>
