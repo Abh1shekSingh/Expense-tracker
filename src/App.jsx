@@ -203,16 +203,7 @@ export default function App() {
       },
     });
 
-    gsap.to('.hero-watermark', {
-      xPercent: -14,
-      ease: 'none',
-      scrollTrigger: {
-        trigger: '.hero-section',
-        start: 'top top',
-        end: 'bottom top',
-        scrub: true,
-      },
-    });
+    
 
     gsap.set(dockRef.current, { y: 100, opacity: 0 });
     ScrollTrigger.create({
@@ -506,12 +497,11 @@ export default function App() {
           {/* EDITORIAL HERO SECTION */}
           <section
             style={{ borderColor: 'var(--border-subtle)' }}
-            className="hero-section relative mb-14 overflow-hidden border-b pb-16"
+            className="hero-section relative mb-14 border-b pb-14"
           >
-            <CurrencyNoteBg currency={currency} theme={theme} />
-
-            <div className="hero-balance-block relative z-10 flex flex-col justify-between gap-8 md:flex-row md:items-end">
-              <div>
+            <div className="hero-balance-block relative z-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+              {/* Left Column: Balance Typography + Daily Safe-to-Spend Pill */}
+              <div className="lg:col-span-7">
                 <p
                   style={{ color: 'var(--accent)' }}
                   className="hero-stagger font-mono-tech mb-4 flex items-center gap-2 text-xs font-bold tracking-[0.22em] uppercase"
@@ -521,71 +511,79 @@ export default function App() {
                     ? 'Welcome — Your Fresh Personal Ledger'
                     : 'Total Balance Left'}
                 </p>
-                <h1 className="hero-stagger font-serif-editorial tabular-nums text-7xl font-normal tracking-tight sm:text-8xl md:text-[9.5rem] leading-[0.92]">
-                  <span className="italic opacity-30 mr-1.5">{currency.symbol}</span>
+
+                <h1 className="hero-stagger font-serif-editorial tabular-nums text-7xl font-normal tracking-tight sm:text-8xl xl:text-[8.5rem] leading-[0.92] mb-8">
+                  <span className="italic opacity-35 mr-1.5">{currency.symbol}</span>
                   <span ref={balanceNumberRef}>{formatMoney(0, currency)}</span>
                 </h1>
+
+                {/* Compact Safe-to-Spend & Monthly Goal Bar */}
+                <div
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                  className="hero-stagger inline-flex flex-wrap items-center gap-6 rounded-2xl border px-5 py-3.5 font-mono-tech text-xs"
+                >
+                  <div className="flex items-center gap-3">
+                    <span style={{ color: 'var(--text-muted)' }} className="text-[10px] uppercase tracking-widest">
+                      Safe / Day
+                    </span>
+                    <span style={{ color: 'var(--accent)' }} className="tabular-nums font-bold text-sm">
+                      {currency.symbol}
+                      {formatMoney(dailySafeLimit, currency)}
+                    </span>
+                  </div>
+
+                  <span className="h-4 w-[1px] bg-current opacity-15" />
+
+                  <div className="flex items-center gap-3">
+                    <span style={{ color: 'var(--text-muted)' }} className="text-[10px] uppercase tracking-widest">
+                      Monthly Goal
+                    </span>
+
+                    {editingBudget ? (
+                      <input
+                        type="number"
+                        autoFocus
+                        defaultValue={monthlyBudget || ''}
+                        placeholder="Set cap"
+                        onBlur={(e) => {
+                          setMonthlyBudget(Math.max(0, Number(e.target.value) || 0));
+                          setEditingBudget(false);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            setMonthlyBudget(Math.max(0, Number(e.currentTarget.value) || 0));
+                            setEditingBudget(false);
+                          }
+                        }}
+                        className="w-24 border-b border-current bg-transparent text-right font-bold focus:outline-none"
+                      />
+                    ) : (
+                      <button
+                        onClick={() => {
+                          sound.click();
+                          setEditingBudget(true);
+                        }}
+                        data-cursor="SET BUDGET"
+                        className="inline-flex items-center gap-1.5 font-bold hover:opacity-75"
+                      >
+                        <span>
+                          {monthlyBudget > 0
+                            ? `${currency.symbol}${formatMoney(monthlyBudget, currency)}`
+                            : 'Auto (Income)'}
+                        </span>
+                        <Pencil className="h-3 w-3 opacity-50" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {/* SAFE-TO-SPEND DAILY GUARDRAIL CARD */}
-              <div
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-                className="hero-stagger self-start md:self-end rounded-2xl border px-5 py-4 font-mono-tech text-xs min-w-[240px]"
-              >
-                <div className="flex items-center justify-between gap-6 mb-2">
-                  <span style={{ color: 'var(--text-muted)' }} className="text-[10px] uppercase tracking-widest">
-                    Safe to Spend / Day
-                  </span>
-                  <span style={{ color: 'var(--accent)' }} className="tabular-nums font-bold text-sm">
-                    {currency.symbol}
-                    {formatMoney(dailySafeLimit, currency)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-6 border-t border-current/10 pt-2">
-                  <span style={{ color: 'var(--text-muted)' }} className="text-[10px] uppercase tracking-widest">
-                    Monthly Goal
-                  </span>
-
-                  {editingBudget ? (
-                    <input
-                      type="number"
-                      autoFocus
-                      defaultValue={monthlyBudget || ''}
-                      placeholder="Set cap"
-                      onBlur={(e) => {
-                        setMonthlyBudget(Math.max(0, Number(e.target.value) || 0));
-                        setEditingBudget(false);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          setMonthlyBudget(Math.max(0, Number(e.currentTarget.value) || 0));
-                          setEditingBudget(false);
-                        }
-                      }}
-                      className="w-24 border-b border-current bg-transparent text-right font-bold focus:outline-none"
-                    />
-                  ) : (
-                    <button
-                      onClick={() => {
-                        sound.click();
-                        setEditingBudget(true);
-                      }}
-                      data-cursor="SET BUDGET"
-                      className="inline-flex items-center gap-1.5 font-bold hover:opacity-75"
-                    >
-                      <span>
-                        {monthlyBudget > 0
-                          ? `${currency.symbol}${formatMoney(monthlyBudget, currency)}`
-                          : 'Auto (Income)'}
-                      </span>
-                      <Pencil className="h-3 w-3 opacity-50" />
-                    </button>
-                  )}
-                </div>
+              {/* Right Column: Highlighted Full-Color Banknote Specimen */}
+              <div className="lg:col-span-5 flex justify-center lg:justify-end">
+                <CurrencyNoteBg currency={currency} />
               </div>
             </div>
           </section>
