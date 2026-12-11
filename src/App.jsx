@@ -14,11 +14,18 @@ import {
   RotateCcw,
   Download,
   Pencil,
+  Repeat,
+  Search,
+  Check,
+  X,
+  Plus,
+  Users,
 } from 'lucide-react';
 import SmoothScroll from './components/SmoothScroll';
 import CustomCursor from './components/CustomCursor';
 import Preloader from './components/Preloader';
 import PhysicsCanvas from './components/PhysicsCanvas';
+import HabitMatrix from './components/HabitMatrix';
 import ReceiptPrinter from './components/ReceiptPrinter';
 import Magnetic from './components/Magnetic';
 import { CURRENCIES, formatMoney } from './utils/currency';
@@ -28,10 +35,10 @@ import { sound } from './utils/sound';
 gsap.registerPlugin(ScrollTrigger);
 
 const SAMPLE_TRANSACTIONS = [
-  { id: 1, title: 'Monthly Salary', amount: 3200, type: 'income', category: 'Work', date: 'Dec 10' },
-  { id: 2, title: 'New Headphones', amount: 185, type: 'expense', category: 'Shopping', date: 'Dec 09' },
-  { id: 3, title: 'Coffee & Lunch', amount: 18, type: 'expense', category: 'Food', date: 'Dec 08' },
-  { id: 4, title: 'Internet & Phone Bill', amount: 42, type: 'expense', category: 'Bills', date: 'Dec 05' },
+  { id: 1, title: 'Monthly Salary', amount: 3200, type: 'income', category: 'Work', isRecurring: true, date: 'Dec 10' },
+  { id: 2, title: 'New Headphones', amount: 185, type: 'expense', category: 'Shopping', isRecurring: false, date: 'Dec 09' },
+  { id: 3, title: 'Coffee & Lunch', amount: 18, type: 'expense', category: 'Food', isRecurring: false, date: 'Dec 08' },
+  { id: 4, title: 'Internet & Phone Bill', amount: 42, type: 'expense', category: 'Bills', isRecurring: true, date: 'Dec 05' },
 ];
 
 const THEMES = [
@@ -49,12 +56,28 @@ export default function App() {
 
   const [booted, setBooted] = useState(false);
   const [activeFilter, setActiveFilter] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const [muted, setMuted] = useState(false);
   const [editingBudget, setEditingBudget] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  // Inline transaction editing state
+  const [editingTxId, setEditingTxId] = useState(null);
+  const [editDraft, setEditDraft] = useState({
+    title: '',
+    amount: '',
+    category: 'Other',
+    type: 'expense',
+  });
 
   const [monthlyBudget, setMonthlyBudget] = useState(() => {
     const saved = localStorage.getItem('expense_tracker_budget');
     return saved ? Number(saved) : 0;
+  });
+
+  const [zeroSpendDates, setZeroSpendDates] = useState(() => {
+    const saved = localStorage.getItem('expense_tracker_zero_spend');
+    return saved ? JSON.parse(saved) : [];
   });
 
   const [theme, setTheme] = useState(() => {
@@ -89,6 +112,10 @@ export default function App() {
     localStorage.setItem('expense_tracker_budget', String(monthlyBudget));
   }, [monthlyBudget]);
 
+  useEffect(() => {
+    localStorage.setItem('expense_tracker_zero_spend', JSON.stringify(zeroSpendDates));
+  }, [zeroSpendDates]);
+
   const toggleMute = () => {
     const next = !muted;
     setMuted(next);
@@ -107,6 +134,8 @@ export default function App() {
   const balance = income - expenses;
   const savingsRate = income > 0 ? Math.max(0, Math.min(100, Math.round(((income - expenses) / income) * 100))) : 0;
 
+  const recurringItems = transactions.filter((t) => t.isRecurring && t.type === 'expense');
+
   // Calculate "Safe-to-Spend Today" based on custom budget OR total income
   const now = new Date();
   const totalDaysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -114,11 +143,19 @@ export default function App() {
   const activeCap = monthlyBudget > 0 ? monthlyBudget : income;
   const remainingPool = Math.max(0, activeCap - expenses);
   const dailySafeLimit = activeCap > 0 ? remainingPool / daysRemaining : 0;
+  const baseDailyAllowance = activeCap > 0 ? activeCap / totalDaysInMonth : 0;
 
-  const filteredTransactions =
-    activeFilter === 'All'
-      ? transactions
-      : transactions.filter((t) => t.category === activeFilter);
+  // Combined Category + Search filtering
+  const filteredTransactions = transactions.filter((t) => {
+    const matchesCat = activeFilter === 'All' || t.category === activeFilter;
+    const q = searchQuery.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      t.title.toLowerCase().includes(q) ||
+      t.category.toLowerCase().includes(q) ||
+      String(t.amount).includes(q);
+    return matchesCat && matchesQuery;
+  });
 
   const handleCardMouseMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -265,6 +302,42 @@ export default function App() {
     });
   };
 
+  const startEditingRow = (tx) => {
+    sound.click();
+    setEditingTxId(tx.id);
+    setEditDraft({
+      title: tx.title,
+      amount: String(tx.amount),
+      category: tx.category,
+      type: tx.type,
+    });
+  };
+
+  const saveEditedRow = (id) => {
+    const parsedAmt = parseFloat(editDraft.amount);
+    if (!editDraft.title.trim() || isNaN(parsedAmt) || parsedAmt <= 0) return;
+
+    sound.click();
+    setTransactions((prev) =>
+      prev.map((tx) =>
+        tx.id === id
+          ? {
+              ...tx,
+              title: editDraft.title.trim(),
+              amount: Math.round(parsedAmt * 100) / 100,
+              category: editDraft.category,
+              type: editDraft.type,
+            }
+          : tx
+      )
+    );
+    setEditingTxId(null);
+  };
+
+  const handleStampZeroSpend = (isoDateKey) => {
+    setZeroSpendDates((prev) => (prev.includes(isoDateKey) ? prev : [...prev, isoDateKey]));
+  };
+
   const handleLoadSample = () => {
     sound.print();
     setTransactions(SAMPLE_TRANSACTIONS);
@@ -273,7 +346,9 @@ export default function App() {
   const handleResetAll = () => {
     sound.trash();
     setTransactions([]);
+    setZeroSpendDates([]);
     setActiveFilter('All');
+    setSearchQuery('');
   };
 
   const handleDelete = (id) => {
@@ -339,7 +414,6 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2.5">
-              {/* Sound Toggle */}
               <Magnetic strength={0.25}>
                 <button
                   onClick={toggleMute}
@@ -355,7 +429,6 @@ export default function App() {
                 </button>
               </Magnetic>
 
-              {/* Currency Selector */}
               <Magnetic strength={0.2}>
                 <div
                   data-cursor="CURRENCY"
@@ -391,7 +464,6 @@ export default function App() {
                 </div>
               </Magnetic>
 
-              {/* Palette Switcher */}
               <div
                 style={{
                   backgroundColor: 'var(--bg-card)',
@@ -635,13 +707,29 @@ export default function App() {
             </div>
           </section>
 
+          {/* 30-DAY HABIT MATRIX & ZERO-SPEND STREAK */}
+          <HabitMatrix
+            transactions={transactions}
+            zeroSpendDates={zeroSpendDates}
+            onStampZeroSpend={handleStampZeroSpend}
+            dailyAllowance={baseDailyAllowance}
+            hasBudgetOrIncome={activeCap > 0}
+            currency={currency}
+          />
+
           {/* INTERACTIVE BUBBLE CHART */}
           <PhysicsCanvas transactions={transactions} theme={theme} />
 
-          {/* WORKSPACE: RECEIPT PRINTER + HISTORY */}
+          {/* WORKSPACE: RECEIPT PRINTER + SEARCHABLE & EDITABLE HISTORY */}
           <section className="relative grid grid-cols-1 gap-12 lg:grid-cols-12">
-            <div className="lg:col-span-5">
-              <ReceiptPrinter onBulkAdd={handleBulkAdd} onAdd={handleAddTransaction} currency={currency} />
+            {/* Desktop Sticky Receipt Printer */}
+            <div className="hidden lg:block lg:col-span-5">
+              <ReceiptPrinter
+                onAdd={handleAddTransaction}
+                onBulkAdd={handleBulkAdd}
+                transactions={transactions}
+                currency={currency}
+              />
             </div>
 
             <div className="lg:col-span-7">
@@ -705,6 +793,76 @@ export default function App() {
                 )}
               </div>
 
+              {/* LIVE SEARCH INPUT */}
+              {transactions.length > 0 && (
+                <div
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                  className="mb-4 flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 font-mono-tech text-xs"
+                >
+                  <Search className="h-3.5 w-3.5 opacity-45" />
+                  <input
+                    type="text"
+                    placeholder="Search history by title, category, or amount..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full bg-transparent text-xs placeholder-current/35 focus:outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="opacity-50 hover:opacity-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* RECURRING BILLS RADAR */}
+              {recurringItems.length > 0 && (
+                <div
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                  className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 font-mono-tech text-[10px]"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider opacity-75">
+                    <Repeat className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+                    Monthly Bills ({recurringItems.length})
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {recurringItems.slice(0, 3).map((bill) => (
+                      <button
+                        key={bill.id}
+                        type="button"
+                        onClick={() => {
+                          sound.click();
+                          handleAddTransaction({
+                            ...bill,
+                            id: Date.now(),
+                            date: new Date().toLocaleDateString('en-US', {
+                              month: 'short',
+                              day: '2-digit',
+                            }),
+                          });
+                        }}
+                        data-cursor="LOG BILL"
+                        className="rounded-full border border-current/20 px-2.5 py-1 font-bold hover:border-current/60 transition"
+                      >
+                        + {bill.title} ({currency.symbol}
+                        {bill.amount})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {transactions.length === 0 ? (
                 <div
                   style={{
@@ -731,7 +889,8 @@ export default function App() {
                     style={{ color: 'var(--text-muted)' }}
                     className="mx-auto max-w-md text-sm leading-relaxed mb-7"
                   >
-                    Type a quick note like <strong className="font-mono-tech">"Coffee 15 food"</strong> into the receipt printer on the left and hit Enter—or load sample data to explore.
+                    Tap <strong className="font-mono-tech">+ Log Entry</strong>, use a{' '}
+                    <strong className="font-mono-tech">1-Tap Quick Log</strong> chip, or paste any copied bank/UPI alert to begin.
                   </p>
 
                   <Magnetic strength={0.2}>
@@ -760,61 +919,194 @@ export default function App() {
                       style={{ color: 'var(--text-muted)' }}
                       className="py-14 text-center font-mono-tech text-xs uppercase tracking-widest"
                     >
-                      No entries in "{activeFilter}" yet
+                      No matching entries found
                     </p>
                   ) : (
-                    filteredTransactions.map((tx, idx) => (
-                      <div
-                        key={tx.id}
-                        data-tx-id={tx.id}
-                        className="ledger-row group flex items-center justify-between overflow-hidden rounded-xl py-5 px-3 transition-all hover:bg-current/[0.035] will-change-transform"
-                      >
-                        <div className="flex items-center gap-4">
-                          <span
-                            style={{ color: 'var(--text-muted)' }}
-                            className="font-mono-tech text-xs"
-                          >
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <div>
-                            <p className="font-medium text-base transition-transform duration-200 group-hover:translate-x-1">
-                              {tx.title}
-                            </p>
-                            <div
-                              style={{ color: 'var(--text-muted)' }}
-                              className="font-mono-tech mt-1 flex items-center gap-2 text-[11px]"
-                            >
-                              <span>{tx.date}</span>
-                              <span>•</span>
-                              <span className="rounded-md bg-current/10 px-2 py-0.5 font-medium">
-                                {tx.category}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
+                    filteredTransactions.map((tx, idx) => {
+                      const isEditing = editingTxId === tx.id;
 
-                        <div className="flex items-center gap-5">
-                          <span
-                            style={{
-                              color: tx.type === 'income' ? 'var(--positive)' : 'var(--text-primary)',
-                            }}
-                            className="font-mono-tech tabular-nums text-sm font-semibold"
-                          >
-                            {tx.type === 'income' ? '+' : '-'}
-                            {currency.symbol}
-                            {formatMoney(tx.amount, currency)}
-                          </span>
-                          <button
-                            onClick={() => handleDelete(tx.id)}
-                            data-cursor="DELETE"
-                            aria-label="Delete item"
-                            className="rounded-lg p-1.5 opacity-30 transition hover:bg-rose-500/10 hover:opacity-100 hover:text-rose-500"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                      return (
+                        <div
+                          key={tx.id}
+                          data-tx-id={tx.id}
+                          onDoubleClick={() => !isEditing && startEditingRow(tx)}
+                          className="ledger-row group flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-xl py-4 px-3 transition-all hover:bg-current/[0.035] will-change-transform"
+                        >
+                          {isEditing ? (
+                            /* INLINE ROW EDITOR */
+                            <div className="flex w-full flex-wrap items-center justify-between gap-3 font-mono-tech text-xs">
+                              <div className="flex flex-1 flex-wrap items-center gap-2 min-w-[200px]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditDraft((d) => ({
+                                      ...d,
+                                      type: d.type === 'expense' ? 'income' : 'expense',
+                                    }))
+                                  }
+                                  style={{
+                                    backgroundColor:
+                                      editDraft.type === 'income'
+                                        ? 'var(--positive)'
+                                        : 'var(--accent)',
+                                    color: '#ffffff',
+                                  }}
+                                  className="rounded-md px-2 py-1 text-[10px] font-bold uppercase"
+                                >
+                                  {editDraft.type === 'income' ? '+ Earned' : '- Spent'}
+                                </button>
+
+                                <input
+                                  type="text"
+                                  value={editDraft.title}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, title: e.target.value }))
+                                  }
+                                  onKeyDown={(e) => e.key === 'Enter' && saveEditedRow(tx.id)}
+                                  className="min-w-[130px] flex-1 border-b border-current/40 bg-transparent py-1 font-semibold focus:outline-none"
+                                />
+
+                                <input
+                                  type="number"
+                                  step={currency.decimals === 0 ? '1' : '0.01'}
+                                  value={editDraft.amount}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, amount: e.target.value }))
+                                  }
+                                  onKeyDown={(e) => e.key === 'Enter' && saveEditedRow(tx.id)}
+                                  className="w-24 border-b border-current/40 bg-transparent py-1 text-right font-bold tabular-nums focus:outline-none"
+                                />
+
+                                <select
+                                  value={editDraft.category}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, category: e.target.value }))
+                                  }
+                                  style={{
+                                    backgroundColor: 'var(--bg-primary)',
+                                    color: 'var(--text-primary)',
+                                  }}
+                                  className="rounded-md border border-current/20 px-2 py-1 text-[11px]"
+                                >
+                                  <option>Other</option>
+                                  <option>Food</option>
+                                  <option>Shopping</option>
+                                  <option>Bills</option>
+                                  <option>Work</option>
+                                </select>
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => saveEditedRow(tx.id)}
+                                  style={{
+                                    backgroundColor: 'var(--positive)',
+                                    color: '#ffffff',
+                                  }}
+                                  className="rounded-lg p-1.5"
+                                  title="Save changes"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTxId(null)}
+                                  className="rounded-lg bg-current/10 p-1.5 opacity-70 hover:opacity-100"
+                                  title="Cancel"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            /* STANDARD READ VIEW */
+                            <>
+                              <div className="flex items-center gap-4">
+                                <span
+                                  style={{ color: 'var(--text-muted)' }}
+                                  className="font-mono-tech text-xs"
+                                >
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <p className="font-medium text-base transition-transform duration-200 group-hover:translate-x-1">
+                                      {tx.title}
+                                    </p>
+                                    {tx.isRecurring && (
+                                      <span
+                                        style={{ color: 'var(--accent)' }}
+                                        title="Recurring Monthly"
+                                        className="inline-flex items-center"
+                                      >
+                                        <Repeat className="h-3 w-3" />
+                                      </span>
+                                    )}
+                                    {tx.isSplit && (
+                                      <span
+                                        style={{
+                                          backgroundColor: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+                                          color: 'var(--accent)',
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase"
+                                      >
+                                        <Users className="h-2.5 w-2.5" /> Split · Owed {currency.symbol}
+                                        {formatMoney(tx.owedAmount || tx.amount, currency)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div
+                                    style={{ color: 'var(--text-muted)' }}
+                                    className="font-mono-tech mt-1 flex items-center gap-2 text-[11px]"
+                                  >
+                                    <span>{tx.date}</span>
+                                    <span>•</span>
+                                    <span className="rounded-md bg-current/10 px-2 py-0.5 font-medium">
+                                      {tx.category}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-3">
+                                <span
+                                  style={{
+                                    color:
+                                      tx.type === 'income'
+                                        ? 'var(--positive)'
+                                        : 'var(--text-primary)',
+                                  }}
+                                  className="font-mono-tech tabular-nums text-sm font-semibold mr-1"
+                                >
+                                  {tx.type === 'income' ? '+' : '-'}
+                                  {currency.symbol}
+                                  {formatMoney(tx.amount, currency)}
+                                </span>
+
+                                <button
+                                  onClick={() => startEditingRow(tx)}
+                                  data-cursor="EDIT"
+                                  aria-label="Edit item"
+                                  className="rounded-lg p-1.5 opacity-35 transition hover:bg-current/10 hover:opacity-100"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+
+                                <button
+                                  onClick={() => handleDelete(tx.id)}
+                                  data-cursor="DELETE"
+                                  aria-label="Delete item"
+                                  className="rounded-lg p-1.5 opacity-35 transition hover:bg-rose-500/10 hover:opacity-100 hover:text-rose-500"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               )}
@@ -822,14 +1114,73 @@ export default function App() {
           </section>
         </main>
 
-        {/* SCROLL-TRIGGERED FLOATING TREASURY DOCK */}
+        {/* MOBILE BOTTOM THUMB BAR (Visible on phones & tablets < lg) */}
+        <div
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 92%, transparent)',
+            borderColor: 'var(--border-subtle)',
+          }}
+          className="fixed bottom-4 left-4 right-4 z-40 flex lg:hidden items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="font-mono-tech text-xs">
+            <span style={{ color: 'var(--text-muted)' }} className="block text-[9px] uppercase">
+              Balance Left
+            </span>
+            <span className="tabular-nums font-bold">
+              {currency.symbol}
+              {formatMoney(balance, currency)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.click();
+              setMobileDrawerOpen(true);
+            }}
+            style={{
+              backgroundColor: 'var(--accent)',
+              color: 'var(--accent-text)',
+            }}
+            className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 font-mono-tech text-xs font-bold uppercase tracking-wider shadow-lg active:scale-95"
+          >
+            <Plus className="h-4 w-4" /> Log Entry
+          </button>
+        </div>
+
+        {/* MOBILE BOTTOM DRAWER SHEET FOR RECEIPT PRINTER */}
+        {mobileDrawerOpen && (
+          <div className="fixed inset-0 z-[90] flex lg:hidden flex-col justify-end bg-black/50 backdrop-blur-xs">
+            <div
+              onClick={() => setMobileDrawerOpen(false)}
+              className="flex-1"
+            />
+            <div
+              style={{ backgroundColor: 'var(--bg-primary)' }}
+              className="max-h-[90dvh] overflow-y-auto rounded-t-3xl p-4 pb-8 shadow-2xl"
+            >
+              <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-current opacity-20" />
+              <ReceiptPrinter
+                onAdd={handleAddTransaction}
+                onBulkAdd={handleBulkAdd}
+                transactions={transactions}
+                currency={currency}
+                isMobileDrawer={true}
+                onCloseDrawer={() => setMobileDrawerOpen(false)}
+                autoFocusQuick={true}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* DESKTOP SCROLL-TRIGGERED FLOATING TREASURY DOCK */}
         <div
           ref={dockRef}
           style={{
             backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 88%, transparent)',
             borderColor: 'var(--border-subtle)',
           }}
-          className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-5 rounded-full border px-5 py-2.5 shadow-2xl backdrop-blur-xl"
+          className="fixed bottom-6 left-1/2 z-40 hidden lg:flex -translate-x-1/2 items-center gap-5 rounded-full border px-5 py-2.5 shadow-2xl backdrop-blur-xl"
         >
           <div className="flex items-center gap-2 font-mono-tech text-xs">
             <span style={{ color: 'var(--text-muted)' }} className="text-[10px] uppercase">
@@ -843,7 +1194,7 @@ export default function App() {
 
           <span className="h-3.5 w-[1px] bg-current opacity-15" />
 
-          <div className="hidden sm:flex items-center gap-3 font-mono-tech text-[11px]">
+          <div className="flex items-center gap-3 font-mono-tech text-[11px]">
             <span style={{ color: 'var(--positive)' }} className="tabular-nums font-semibold">
               +{currency.symbol}
               {formatMoney(income, currency)}

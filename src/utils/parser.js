@@ -283,3 +283,46 @@ export function exportTransactionsToCSV(transactions, currencyCode) {
   link.click();
   document.body.removeChild(link);
 }
+
+export function parseBankSMS(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null;
+  const text = rawText.trim();
+  if (text.length < 10 || text.length > 600) return null;
+
+  // Must resemble a financial/UPI/card alert
+  const isFinancialAlert =
+    /\b(debited|credited|paid|sent|received|spent|txn|upi|imps|neft|a\/c|acct|card|rs\.?|inr|\$|€|£|¥)\b/i.test(
+      text
+    );
+  if (!isFinancialAlert) return null;
+
+  // Extract currency-prefixed or amount-labeled value
+  const amountMatch =
+    text.match(/(?:rs\.?|inr|usd|eur|gbp|jpy|\$|€|£|¥)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i) ||
+    text.match(/\b(?:debited|credited|paid|spent|received|of|by)\s+(?:rs\.?|inr|\$|€|£|¥)?\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
+
+  if (!amountMatch) return null;
+  const amount = parseFloat(amountMatch[1].replace(/,/g, ''));
+  if (isNaN(amount) || amount <= 0) return null;
+
+  const isIncome = /\b(credited|received|deposited|refund|cashback)\b/i.test(text);
+
+  // Extract merchant/payee after "to", "at", "from", "via", or "info:"
+  let merchant = '';
+  const merchantMatch = text.match(
+    /\b(?:to|at|towards|merchant|payee|from)\s+([A-Za-z0-9 &._-]{2,32}?)(?=\s+(?:on|via|ref|upi|avbl|avl|bal|using|for|info|txnid)|[.,;]|$)/i
+  );
+
+  if (merchantMatch && merchantMatch[1]) {
+    merchant = cleanMerchantName(merchantMatch[1]);
+  } else {
+    merchant = isIncome ? 'Bank Credit' : 'UPI / Card Payment';
+  }
+
+  return {
+    title: merchant,
+    amount,
+    type: isIncome ? 'income' : 'expense',
+    category: detectCategory(`${merchant} ${text}`),
+  };
+}

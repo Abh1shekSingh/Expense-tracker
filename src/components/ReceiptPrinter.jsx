@@ -1,26 +1,58 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo, useEffect } from 'react';
 import gsap from 'gsap';
-import { Plus, Check, Zap, FileSpreadsheet, UploadCloud, Receipt } from 'lucide-react';
+import {
+  Plus,
+  Check,
+  Zap,
+  FileSpreadsheet,
+  UploadCloud,
+  Receipt,
+  Repeat,
+  Users,
+  ClipboardCheck,
+  X,
+} from 'lucide-react';
 import { formatMoney } from '../utils/currency';
-import { parseQuickEntry, parseBankCSV } from '../utils/parser';
+import { parseQuickEntry, parseBankCSV, parseBankSMS } from '../utils/parser';
 import { sound } from '../utils/sound';
 import Magnetic from './Magnetic';
 
-export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
+function getTodayISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export default function ReceiptPrinter({
+  onAdd,
+  onBulkAdd,
+  transactions = [],
+  currency,
+  isMobileDrawer = false,
+  onCloseDrawer,
+  autoFocusQuick = false,
+}) {
   const overlayRef = useRef(null);
   const slotRef = useRef(null);
   const slipRef = useRef(null);
   const stampRef = useRef(null);
   const formCardRef = useRef(null);
   const fileInputRef = useRef(null);
+  const quickInputRef = useRef(null);
 
   const [quickText, setQuickText] = useState('');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [type, setType] = useState('expense');
   const [category, setCategory] = useState('Other');
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [isSplit, setIsSplit] = useState(false);
 
-  // Toggle for full center-screen receipt animation (defaults to false for fast daily logging)
+  const [clipboardAlert, setClipboardAlert] = useState(null);
+  const [dismissedClipboardText, setDismissedClipboardText] = useState('');
+
   const [showFullReceipt, setShowFullReceipt] = useState(() => {
     return localStorage.getItem('expense_tracker_print_slip') === 'true';
   });
@@ -30,6 +62,61 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [importError, setImportError] = useState('');
 
+  // Auto-focus fast-type bar when opened inside the mobile drawer
+  useEffect(() => {
+    if (autoFocusQuick && quickInputRef.current) {
+      setTimeout(() => quickInputRef.current?.focus(), 120);
+    }
+  }, [autoFocusQuick]);
+
+  // Check clipboard for copied bank/UPI SMS alerts on focus or drawer open
+  const checkClipboardForAlert = async () => {
+    if (!navigator.clipboard?.readText) return;
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (!clipText || clipText === dismissedClipboardText) return;
+      const parsed = parseBankSMS(clipText);
+      if (parsed) {
+        setClipboardAlert({ ...parsed, raw: clipText });
+      }
+    } catch {
+      // Browser denied silent clipboard read until user pastes manually—ignore cleanly
+    }
+  };
+
+  useEffect(() => {
+    checkClipboardForAlert();
+    window.addEventListener('focus', checkClipboardForAlert);
+    return () => window.removeEventListener('focus', checkClipboardForAlert);
+  }, [dismissedClipboardText]);
+
+  const quickStaples = useMemo(() => {
+    const expenseTxs = transactions.filter((t) => t.type === 'expense');
+    if (expenseTxs.length === 0) {
+      const baseUnit = currency.code === 'INR' ? 150 : currency.code === 'JPY' ? 800 : 12;
+      return [
+        { title: 'Coffee', amount: Math.round(baseUnit * 0.4), category: 'Food' },
+        { title: 'Lunch', amount: baseUnit, category: 'Food' },
+        { title: 'Cab / Fuel', amount: Math.round(baseUnit * 1.5), category: 'Bills' },
+        { title: 'Groceries', amount: Math.round(baseUnit * 2.5), category: 'Food' },
+      ];
+    }
+
+    const freq = {};
+    expenseTxs.forEach((tx) => {
+      const key = tx.title.toLowerCase();
+      if (!freq[key]) {
+        freq[key] = { title: tx.title, amount: tx.amount, category: tx.category, count: 0 };
+      }
+      freq[key].count += 1;
+      freq[key].amount = tx.amount;
+    });
+
+    return Object.values(freq)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 4);
+  }, [transactions, currency.code]);
+
   const toggleReceiptMode = () => {
     const next = !showFullReceipt;
     setShowFullReceipt(next);
@@ -37,7 +124,6 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
     sound.click();
   };
 
-  // Fast, non-blocking tactile recoil on the input receipt card
   const runQuickRecoil = () => {
     sound.click();
     if (!formCardRef.current) return;
@@ -48,7 +134,6 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
     );
   };
 
-  // Full thermal printer stage animation (used when Slip toggle is ON or on CSV batch import)
   const runReceiptAnimation = (displayPayload) => {
     setIsPrinting(true);
     setPrintedData(displayPayload);
@@ -61,6 +146,7 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
         onComplete: () => {
           setPrintedData(null);
           setIsPrinting(false);
+          if (isMobileDrawer && onCloseDrawer) onCloseDrawer();
         },
       });
 
@@ -114,16 +200,32 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
     });
   };
 
-  const triggerSingleAdd = (newTx) => {
-    onAdd(newTx);
+  const triggerSingleAdd = (rawTx) => {
+    // Apply 50% split calculation if enabled on an expense
+    const applySplit = rawTx.type === 'expense' && rawTx.isSplit;
+    const finalTx = applySplit
+      ? {
+          ...rawTx,
+          fullAmount: rawTx.amount,
+          amount: Math.round((rawTx.amount / 2) * 100) / 100,
+          owedAmount: Math.round((rawTx.amount / 2) * 100) / 100,
+        }
+      : rawTx;
+
+    onAdd(finalTx);
     setQuickText('');
     setTitle('');
     setAmount('');
+    setIsRecurring(false);
+    setIsSplit(false);
 
     if (showFullReceipt) {
-      runReceiptAnimation({ isBatch: false, tx: newTx });
+      runReceiptAnimation({ isBatch: false, tx: finalTx });
     } else {
       runQuickRecoil();
+      if (isMobileDrawer && onCloseDrawer) {
+        setTimeout(() => onCloseDrawer(), 180);
+      }
     }
   };
 
@@ -154,7 +256,6 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
         0
       );
 
-      // Always celebrate batch CSV imports with the summary slip
       runReceiptAnimation({
         isBatch: true,
         count: parsedItems.length,
@@ -187,9 +288,11 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
     handleCSVFile(file);
   };
 
+  // Supports both short phrases ("Coffee 18") AND pasted full bank/UPI SMS messages
   const handleQuickChange = (val) => {
     setQuickText(val);
-    const parsed = parseQuickEntry(val);
+    const smsParsed = parseBankSMS(val);
+    const parsed = smsParsed || parseQuickEntry(val);
     if (parsed) {
       setTitle(parsed.title);
       setAmount(String(parsed.amount));
@@ -201,12 +304,15 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
   const handleQuickKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const parsed = parseQuickEntry(quickText);
+      const parsed = parseBankSMS(quickText) || parseQuickEntry(quickText);
       if (!parsed || isPrinting) return;
 
       triggerSingleAdd({
         id: Date.now(),
         ...parsed,
+        isRecurring,
+        isSplit: parsed.type === 'expense' ? isSplit : false,
+        isoDate: getTodayISO(),
         date: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
       });
     }
@@ -222,17 +328,23 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
       amount: parseFloat(amount),
       type,
       category,
+      isRecurring,
+      isSplit: type === 'expense' ? isSplit : false,
+      isoDate: getTodayISO(),
       date: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
     });
   };
 
+  const effectiveDisplayAmount =
+    type === 'expense' && isSplit && amount ? Number(amount) / 2 : amount;
+
   return (
     <>
-      {/* CENTER-SCREEN THERMAL PRINTER STAGE (Only on Batch CSV or when Slip toggle is ON) */}
+      {/* CENTER-SCREEN THERMAL PRINTER STAGE */}
       {printedData && (
         <div
           ref={overlayRef}
-          className="pointer-events-none fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/35 px-4 backdrop-blur-[3px]"
+          className="pointer-events-none fixed inset-0 z-[120] flex flex-col items-center justify-center bg-black/35 px-4 backdrop-blur-[3px]"
         >
           <div className="w-full max-w-sm">
             <div
@@ -316,7 +428,8 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
                           {printedData.tx.title}
                         </p>
                         <p className="mt-1 text-[11px] opacity-65">
-                          Category: {printedData.tx.category}
+                          {printedData.tx.category}
+                          {printedData.tx.isSplit ? ' • Split 50%' : ''}
                         </p>
                       </div>
                       <p
@@ -336,7 +449,7 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
 
                     <div className="flex items-center justify-between border-t border-dashed border-current/25 pt-3">
                       <span className="text-[10px] uppercase tracking-widest opacity-60">
-                        {printedData.tx.type === 'income' ? 'MONEY EARNED' : 'MONEY SPENT'}
+                        {printedData.tx.type === 'income' ? 'MONEY EARNED' : 'YOUR SHARE'}
                       </span>
                       <span
                         ref={stampRef}
@@ -372,7 +485,7 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className="sticky top-28 relative"
+        className={isMobileDrawer ? 'relative w-full' : 'sticky top-28 relative'}
       >
         {isDraggingOver && (
           <div
@@ -408,22 +521,33 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
               </span>
             </div>
 
-            {/* Print Slip Mode Toggle */}
-            <button
-              type="button"
-              onClick={toggleReceiptMode}
-              data-cursor={showFullReceipt ? 'SLIP: ON' : 'SLIP: OFF'}
-              style={
-                showFullReceipt
-                  ? { backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }
-                  : { backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }
-              }
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono-tech text-[9px] font-bold uppercase tracking-widest transition"
-              title="Toggle full receipt pop-up animation"
-            >
-              <Receipt className="h-3 w-3" />
-              <span>Slip: {showFullReceipt ? 'On' : 'Off'}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleReceiptMode}
+                data-cursor={showFullReceipt ? 'SLIP: ON' : 'SLIP: OFF'}
+                style={
+                  showFullReceipt
+                    ? { backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }
+                    : { backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }
+                }
+                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono-tech text-[9px] font-bold uppercase tracking-widest transition"
+              >
+                <Receipt className="h-3 w-3" />
+                <span>Slip: {showFullReceipt ? 'On' : 'Off'}</span>
+              </button>
+
+              {isMobileDrawer && onCloseDrawer && (
+                <button
+                  type="button"
+                  onClick={onCloseDrawer}
+                  aria-label="Close drawer"
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-current/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div
@@ -439,8 +563,115 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
             backgroundColor: 'var(--bg-receipt)',
             color: 'var(--text-receipt)',
           }}
-          className="receipt-edge mx-3 -mt-1.5 px-6 pt-6 pb-8 shadow-2xl transition-colors duration-300"
+          className="receipt-edge mx-3 -mt-1.5 px-6 pt-5 pb-8 shadow-2xl transition-colors duration-300"
         >
+          {/* CLIPBOARD BANK / UPI SMS AUTO-DETECT BANNER */}
+          {clipboardAlert && (
+            <div
+              style={{
+                borderColor: 'var(--accent)',
+                backgroundColor: 'color-mix(in srgb, var(--accent) 10%, transparent)',
+              }}
+              className="mb-4 flex items-center justify-between gap-2 rounded-xl border p-3 font-mono-tech"
+            >
+              <div className="min-w-0">
+                <span
+                  style={{ color: 'var(--accent)' }}
+                  className="flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-widest"
+                >
+                  <ClipboardCheck className="h-3 w-3" /> Copied Payment Detected
+                </span>
+                <p className="mt-0.5 truncate text-xs font-bold">
+                  {clipboardAlert.title} • {clipboardAlert.type === 'income' ? '+' : '-'}
+                  {currency.symbol}
+                  {formatMoney(clipboardAlert.amount, currency)}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const detected = clipboardAlert;
+                    setDismissedClipboardText(detected.raw);
+                    setClipboardAlert(null);
+                    triggerSingleAdd({
+                      id: Date.now(),
+                      title: detected.title,
+                      amount: detected.amount,
+                      type: detected.type,
+                      category: detected.category,
+                      isRecurring: false,
+                      isSplit: false,
+                      isoDate: getTodayISO(),
+                      date: new Date().toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: '2-digit',
+                      }),
+                    });
+                  }}
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-text)',
+                  }}
+                  className="rounded-lg px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider"
+                >
+                  Log It
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDismissedClipboardText(clipboardAlert.raw);
+                    setClipboardAlert(null);
+                  }}
+                  aria-label="Dismiss clipboard alert"
+                  className="rounded-lg p-1 opacity-50 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 1-TAP FREQUENT STAPLES CHIPS */}
+          <div className="mb-4">
+            <span className="mb-2 block font-mono-tech text-[9px] font-bold uppercase tracking-widest opacity-55">
+              1-Tap Quick Log
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {quickStaples.map((item) => (
+                <button
+                  key={item.title}
+                  type="button"
+                  disabled={isPrinting}
+                  data-cursor="1-TAP ADD"
+                  onClick={() =>
+                    triggerSingleAdd({
+                      id: Date.now(),
+                      title: item.title,
+                      amount: item.amount,
+                      type: 'expense',
+                      category: item.category,
+                      isRecurring: false,
+                      isSplit: false,
+                      isoDate: getTodayISO(),
+                      date: new Date().toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: '2-digit',
+                      }),
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-current/20 bg-current/[0.05] px-2.5 py-1.5 font-mono-tech text-[10px] font-bold transition hover:border-current/60 hover:bg-current/10 active:scale-95"
+                >
+                  <span>{item.title}</span>
+                  <span className="opacity-60">
+                    {currency.symbol}
+                    {item.amount}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* CSV STATEMENT DROP / UPLOAD STRIP */}
           <div className="mb-4">
             <input
@@ -460,7 +691,7 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
                 sound.click();
                 fileInputRef.current?.click();
               }}
-              className="flex w-full items-center justify-between rounded-xl border border-dashed border-current/30 px-3.5 py-2.5 font-mono-tech text-[10px] uppercase tracking-wider transition hover:border-current/70 hover:bg-current/[0.04]"
+              className="flex w-full items-center justify-between rounded-xl border border-dashed border-current/30 px-3.5 py-2 font-mono-tech text-[10px] uppercase tracking-wider transition hover:border-current/70 hover:bg-current/[0.04]"
             >
               <span className="flex items-center gap-2 font-bold">
                 <FileSpreadsheet className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
@@ -475,19 +706,20 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
             )}
           </div>
 
-          {/* SMART 1-LINE QUICK ENTRY BAR */}
+          {/* SMART 1-LINE QUICK ENTRY BAR (Also accepts pasted UPI/Bank SMS) */}
           <div className="mb-5 rounded-xl border border-current/20 bg-current/[0.06] p-3">
             <label className="mb-1.5 flex items-center justify-between font-mono-tech text-[9px] font-bold uppercase tracking-widest opacity-65">
               <span className="flex items-center gap-1">
                 <Zap className="h-3 w-3" style={{ color: 'var(--accent)' }} />
-                Fast Type (Press Enter)
+                Fast Type or Paste UPI SMS
               </span>
-              <span>AUTO-DETECT</span>
+              <span>ENTER</span>
             </label>
             <input
+              ref={quickInputRef}
               type="text"
               data-cursor="QUICK TYPE"
-              placeholder='Try: "Coffee 18 food" or "+Salary 3000"'
+              placeholder='e.g. "Coffee 18" or paste bank SMS'
               value={quickText}
               onChange={(e) => handleQuickChange(e.target.value)}
               onKeyDown={handleQuickKeyDown}
@@ -520,6 +752,7 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
               onClick={() => {
                 sound.click();
                 setType('income');
+                setIsSplit(false);
               }}
               style={
                 type === 'income'
@@ -588,13 +821,60 @@ export default function ReceiptPrinter({ onAdd, onBulkAdd, currency }) {
               </div>
             </div>
 
+            {/* SPLIT 50% + RECURRING MONTHLY TOGGLES */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {type === 'expense' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.click();
+                    setIsSplit(!isSplit);
+                  }}
+                  data-cursor="SPLIT 50%"
+                  style={
+                    isSplit
+                      ? { backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }
+                      : undefined
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full border border-current/25 px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
+                    !isSplit ? 'opacity-65 hover:opacity-100' : ''
+                  }`}
+                >
+                  <Users className="h-3 w-3" />
+                  {isSplit ? 'Split 50%: On' : 'Split 50%'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.click();
+                  setIsRecurring(!isRecurring);
+                }}
+                data-cursor="RECURRING"
+                style={
+                  isRecurring
+                    ? { backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }
+                    : undefined
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full border border-current/25 px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
+                  !isRecurring ? 'opacity-65 hover:opacity-100' : ''
+                }`}
+              >
+                <Repeat className="h-3 w-3" />
+                {isRecurring ? 'Monthly: Yes' : 'One-Time'}
+              </button>
+            </div>
+
             <div className="border-t border-dashed border-current/25 pt-4">
               <div className="mb-4 flex items-center justify-between text-xs font-bold">
-                <span className="opacity-70">AMOUNT TO ADD</span>
+                <span className="opacity-70">
+                  {type === 'expense' && isSplit ? 'YOUR SHARE (50%)' : 'AMOUNT TO ADD'}
+                </span>
                 <span className="tabular-nums text-sm">
                   {type === 'income' ? '+' : '-'}
                   {currency.symbol}
-                  {formatMoney(amount, currency)}
+                  {formatMoney(effectiveDisplayAmount, currency)}
                 </span>
               </div>
 
