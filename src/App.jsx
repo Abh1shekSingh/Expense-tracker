@@ -31,6 +31,7 @@ import Magnetic from './components/Magnetic';
 import { CURRENCIES, formatMoney } from './utils/currency';
 import { exportTransactionsToCSV } from './utils/parser';
 import { sound } from './utils/sound';
+import CurrencyNoteBg from './components/CurrencyNoteBg';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -507,12 +508,7 @@ export default function App() {
             style={{ borderColor: 'var(--border-subtle)' }}
             className="hero-section relative mb-14 overflow-hidden border-b pb-16"
           >
-            <div
-              aria-hidden="true"
-              className="hero-watermark pointer-events-none absolute -bottom-6 left-0 select-none font-serif-editorial text-[9rem] sm:text-[14rem] leading-none opacity-[0.035] whitespace-nowrap"
-            >
-              PERSONAL TREASURY
-            </div>
+            <CurrencyNoteBg currency={currency} theme={theme} />
 
             <div className="hero-balance-block relative z-10 flex flex-col justify-between gap-8 md:flex-row md:items-end">
               <div>
