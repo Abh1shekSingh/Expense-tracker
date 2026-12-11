@@ -2,7 +2,19 @@ import { useState, useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowUpRight, ArrowDownLeft, Trash2, Sparkles, Volume2, VolumeX, ArrowUp, Wand2, RotateCcw } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ArrowDownLeft,
+  Trash2,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  ArrowUp,
+  Wand2,
+  RotateCcw,
+  Download,
+  Pencil,
+} from 'lucide-react';
 import SmoothScroll from './components/SmoothScroll';
 import CustomCursor from './components/CustomCursor';
 import Preloader from './components/Preloader';
@@ -10,6 +22,7 @@ import PhysicsCanvas from './components/PhysicsCanvas';
 import ReceiptPrinter from './components/ReceiptPrinter';
 import Magnetic from './components/Magnetic';
 import { CURRENCIES, formatMoney } from './utils/currency';
+import { exportTransactionsToCSV } from './utils/parser';
 import { sound } from './utils/sound';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -37,6 +50,12 @@ export default function App() {
   const [booted, setBooted] = useState(false);
   const [activeFilter, setActiveFilter] = useState('All');
   const [muted, setMuted] = useState(false);
+  const [editingBudget, setEditingBudget] = useState(false);
+
+  const [monthlyBudget, setMonthlyBudget] = useState(() => {
+    const saved = localStorage.getItem('expense_tracker_budget');
+    return saved ? Number(saved) : 0;
+  });
 
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('expense_tracker_theme') || 'paper';
@@ -48,7 +67,6 @@ export default function App() {
 
   const currency = CURRENCIES.find((c) => c.code === currencyCode) || CURRENCIES[0];
 
-  // Start new visitors with an empty array instead of pre-filled demo numbers
   const [transactions, setTransactions] = useState(() => {
     const saved = localStorage.getItem('simple_expense_tracker_v2');
     return saved ? JSON.parse(saved) : [];
@@ -67,6 +85,10 @@ export default function App() {
     localStorage.setItem('simple_expense_tracker_v2', JSON.stringify(transactions));
   }, [transactions]);
 
+  useEffect(() => {
+    localStorage.setItem('expense_tracker_budget', String(monthlyBudget));
+  }, [monthlyBudget]);
+
   const toggleMute = () => {
     const next = !muted;
     setMuted(next);
@@ -84,6 +106,14 @@ export default function App() {
 
   const balance = income - expenses;
   const savingsRate = income > 0 ? Math.max(0, Math.min(100, Math.round(((income - expenses) / income) * 100))) : 0;
+
+  // Calculate "Safe-to-Spend Today" based on custom budget OR total income
+  const now = new Date();
+  const totalDaysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysRemaining = Math.max(1, totalDaysInMonth - now.getDate() + 1);
+  const activeCap = monthlyBudget > 0 ? monthlyBudget : income;
+  const remainingPool = Math.max(0, activeCap - expenses);
+  const dailySafeLimit = activeCap > 0 ? remainingPool / daysRemaining : 0;
 
   const filteredTransactions =
     activeFilter === 'All'
@@ -216,6 +246,21 @@ export default function App() {
         scale: 0.98,
         duration: 0.65,
         ease: 'power3.out',
+      });
+    });
+  };
+
+  const handleBulkAdd = (newItems) => {
+    setTransactions((prev) => [...newItems, ...prev]);
+
+    requestAnimationFrame(() => {
+      gsap.from('.ledger-row', {
+        y: -15,
+        opacity: 0,
+        duration: 0.5,
+        stagger: 0.02,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
       });
     });
   };
@@ -414,40 +459,64 @@ export default function App() {
                 </h1>
               </div>
 
+              {/* SAFE-TO-SPEND DAILY GUARDRAIL CARD */}
               <div
                 style={{
                   backgroundColor: 'var(--bg-card)',
                   borderColor: 'var(--border-subtle)',
                 }}
-                className="hero-stagger self-start md:self-end rounded-2xl border px-5 py-4 font-mono-tech text-xs"
+                className="hero-stagger self-start md:self-end rounded-2xl border px-5 py-4 font-mono-tech text-xs min-w-[240px]"
               >
-                <div className="flex items-center justify-between gap-8 mb-1.5">
+                <div className="flex items-center justify-between gap-6 mb-2">
                   <span style={{ color: 'var(--text-muted)' }} className="text-[10px] uppercase tracking-widest">
-                    Entries Logged
+                    Safe to Spend / Day
                   </span>
-                  <span className="font-bold">{transactions.length}</span>
+                  <span style={{ color: 'var(--accent)' }} className="tabular-nums font-bold text-sm">
+                    {currency.symbol}
+                    {formatMoney(dailySafeLimit, currency)}
+                  </span>
                 </div>
-                <div className="flex items-center justify-between gap-8">
+
+                <div className="flex items-center justify-between gap-6 border-t border-current/10 pt-2">
                   <span style={{ color: 'var(--text-muted)' }} className="text-[10px] uppercase tracking-widest">
-                    Status
+                    Monthly Goal
                   </span>
-                  <span
-                    style={{
-                      color:
-                        transactions.length === 0
-                          ? 'var(--accent)'
-                          : balance >= 0
-                          ? 'var(--positive)'
-                          : 'var(--negative)',
-                    }}
-                    className="font-bold"
-                  >
-                    {transactions.length === 0
-                      ? 'READY TO START'
-                      : balance >= 0
-                      ? 'ON TRACK'
-                      : 'OVER BUDGET'}
-                  </span>
+
+                  {editingBudget ? (
+                    <input
+                      type="number"
+                      autoFocus
+                      defaultValue={monthlyBudget || ''}
+                      placeholder="Set cap"
+                      onBlur={(e) => {
+                        setMonthlyBudget(Math.max(0, Number(e.target.value) || 0));
+                        setEditingBudget(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          setMonthlyBudget(Math.max(0, Number(e.currentTarget.value) || 0));
+                          setEditingBudget(false);
+                        }
+                      }}
+                      className="w-24 border-b border-current bg-transparent text-right font-bold focus:outline-none"
+                    />
+                  ) : (
+                    <button
+                      onClick={() => {
+                        sound.click();
+                        setEditingBudget(true);
+                      }}
+                      data-cursor="SET BUDGET"
+                      className="inline-flex items-center gap-1.5 font-bold hover:opacity-75"
+                    >
+                      <span>
+                        {monthlyBudget > 0
+                          ? `${currency.symbol}${formatMoney(monthlyBudget, currency)}`
+                          : 'Auto (Income)'}
+                      </span>
+                      <Pencil className="h-3 w-3 opacity-50" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -569,10 +638,10 @@ export default function App() {
           {/* INTERACTIVE BUBBLE CHART */}
           <PhysicsCanvas transactions={transactions} theme={theme} />
 
-          {/* WORKSPACE: RECEIPT PRINTER + WELCOMING HISTORY */}
+          {/* WORKSPACE: RECEIPT PRINTER + HISTORY */}
           <section className="relative grid grid-cols-1 gap-12 lg:grid-cols-12">
             <div className="lg:col-span-5">
-              <ReceiptPrinter onAdd={handleAddTransaction} currency={currency} />
+              <ReceiptPrinter onBulkAdd={handleBulkAdd} onAdd={handleAddTransaction} currency={currency} />
             </div>
 
             <div className="lg:col-span-7">
@@ -582,14 +651,27 @@ export default function App() {
                     Recent History ({filteredTransactions.length})
                   </h2>
                   {transactions.length > 0 && (
-                    <button
-                      onClick={handleResetAll}
-                      data-cursor="CLEAR ALL"
-                      style={{ color: 'var(--text-muted)' }}
-                      className="inline-flex items-center gap-1 font-mono-tech text-[10px] uppercase tracking-wider hover:text-rose-500 transition"
-                    >
-                      <RotateCcw className="h-3 w-3" /> Clear
-                    </button>
+                    <>
+                      <button
+                        onClick={() => {
+                          sound.click();
+                          exportTransactionsToCSV(transactions, currency.code);
+                        }}
+                        data-cursor="EXPORT CSV"
+                        style={{ color: 'var(--text-muted)' }}
+                        className="inline-flex items-center gap-1 font-mono-tech text-[10px] uppercase tracking-wider hover:opacity-100 transition"
+                      >
+                        <Download className="h-3 w-3" /> CSV
+                      </button>
+                      <button
+                        onClick={handleResetAll}
+                        data-cursor="CLEAR ALL"
+                        style={{ color: 'var(--text-muted)' }}
+                        className="inline-flex items-center gap-1 font-mono-tech text-[10px] uppercase tracking-wider hover:text-rose-500 transition"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Clear
+                      </button>
+                    </>
                   )}
                 </div>
 
@@ -624,7 +706,6 @@ export default function App() {
               </div>
 
               {transactions.length === 0 ? (
-                /* WELCOMING FIRST-TIME VISITOR ONBOARDING CARD */
                 <div
                   style={{
                     backgroundColor: 'var(--bg-card)',
@@ -650,7 +731,7 @@ export default function App() {
                     style={{ color: 'var(--text-muted)' }}
                     className="mx-auto max-w-md text-sm leading-relaxed mb-7"
                   >
-                    Start fresh by typing your first income or expense on the receipt printer to the left—or load a few sample entries to preview how everything moves.
+                    Type a quick note like <strong className="font-mono-tech">"Coffee 15 food"</strong> into the receipt printer on the left and hit Enter—or load sample data to explore.
                   </p>
 
                   <Magnetic strength={0.2}>
